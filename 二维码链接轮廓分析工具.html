@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>轮廓分析实验工具</title>
+    <script async src="https://docs.opencv.org/4.5.5/opencv.js" onload="onOpenCvReady();" type="text/javascript"></script>
+    <style>
+        body {
+            font-family: 'Microsoft YaHei', sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #2c3e50;
+            text-align: center;
+        }
+        .upload-area {
+            border: 2px dashed #3498db;
+            border-radius: 10px;
+            padding: 30px;
+            text-align: center;
+            margin: 20px 0;
+            cursor: pointer;
+        }
+        .canvas-container {
+            display: flex;
+            justify-content: space-around;
+            flex-wrap: wrap;
+            margin: 20px 0;
+        }
+        canvas {
+            border: 1px solid #ddd;
+            margin: 10px;
+            max-width: 100%;
+        }
+        .results {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        button {
+            background: #3498db;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #2980b9;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>轮廓分析实验</h1>
+        <p>上传包含多个物体的图片（如硬币、豆子、药丸），工具将自动分析并标注轮廓。</p>
+        
+        <div class="upload-area" onclick="document.getElementById('fileInput').click()">
+            <p>📁 点击选择图片或拖拽到此处</p>
+            <input type="file" id="fileInput" accept="image/*" style="display:none">
+        </div>
+
+        <div class="canvas-container">
+            <div>
+                <p>原始图片</p>
+                <canvas id="inputCanvas"></canvas>
+            </div>
+            <div>
+                <p>轮廓分析结果</p>
+                <canvas id="outputCanvas"></canvas>
+            </div>
+        </div>
+
+        <div class="results">
+            <h3>分析结果</h3>
+            <p>检测到的轮廓数量: <span id="contourCount">0</span></p>
+            <p>分析状态: <span id="status">等待图片上传</span></p>
+        </div>
+
+        <div style="text-align:center">
+            <button onclick="processImage()">开始分析</button>
+            <button onclick="resetPage()">重置</button>
+        </div>
+    </div>
+
+    <script>
+        let isOpenCvReady = false;
+        let srcMat = null;
+
+        // OpenCV.js加载完成回调
+        function onOpenCvReady() {
+            isOpenCvReady = true;
+            document.getElementById('status').textContent = 'OpenCV.js 已加载完成，请上传图片';
+            console.log('OpenCV.js is ready.');
+        }
+
+        // 文件选择处理
+        document.getElementById('fileInput').addEventListener('change', function(e) {
+            if (!isOpenCvReady) {
+                alert('OpenCV.js 尚未加载完成，请稍候...');
+                return;
+            }
+
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const img = new Image();
+            const reader = new FileReader();
+
+            reader.onload = function(e) {
+                img.src = e.target.result;
+                img.onload = function() {
+                    // 显示原始图片
+                    const inputCanvas = document.getElementById('inputCanvas');
+                    const ctx = inputCanvas.getContext('2d');
+                    
+                    // 调整画布大小
+                    inputCanvas.width = img.width;
+                    inputCanvas.height = img.height;
+                    ctx.drawImage(img, 0, 0, img.width, img.height);
+                    
+                    // 准备输出画布
+                    const outputCanvas = document.getElementById('outputCanvas');
+                    outputCanvas.width = img.width;
+                    outputCanvas.height = img.height;
+                    
+                    document.getElementById('status').textContent = '图片已加载，点击"开始分析"进行处理';
+                };
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // 图片处理函数
+        function processImage() {
+            if (!isOpenCvReady) {
+                alert('OpenCV.js 尚未加载完成');
+                return;
+            }
+
+            const inputCanvas = document.getElementById('inputCanvas');
+            if (inputCanvas.width === 0) {
+                alert('请先上传图片');
+                return;
+            }
+
+            try {
+                document.getElementById('status').textContent = '正在处理图片...';
+                
+                // 读取输入图片到OpenCV矩阵
+                srcMat = cv.imread(inputCanvas);
+                
+                // 转换为灰度图
+                let grayMat = new cv.Mat();
+                cv.cvtColor(srcMat, grayMat, cv.COLOR_RGBA2GRAY);
+                
+                // 二值化处理
+                let binaryMat = new cv.Mat();
+                cv.threshold(grayMat, binaryMat, 0, 255, cv.THRESH_BINARY_INV + cv.THRESH_OTSU);
+                
+                // 查找轮廓
+                let contours = new cv.MatVector();
+                let hierarchy = new cv.Mat();
+                cv.findContours(binaryMat, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+                
+                // 在输出画布上绘制轮廓
+                let outputCanvas = document.getElementById('outputCanvas');
+                let dstMat = srcMat.clone();
+                
+                // 绘制所有轮廓
+                for (let i = 0; i < contours.size(); i++) {
+                    let color = new cv.Scalar(Math.random() * 255, Math.random() * 255, Math.random() * 255, 255);
+                    cv.drawContours(dstMat, contours, i, color, 2, cv.LINE_8, hierarchy, 100);
+                }
+                
+                cv.imshow(outputCanvas, dstMat);
+                
+                // 显示轮廓数量
+                document.getElementById('contourCount').textContent = contours.size();
+                document.getElementById('status').textContent = `分析完成！共检测到 ${contours.size()} 个轮廓`;
+                
+                // 释放内存
+                grayMat.delete();
+                binaryMat.delete();
+                contours.delete();
+                hierarchy.delete();
+                dstMat.delete();
+                
+            } catch (error) {
+                console.error('处理错误:', error);
+                document.getElementById('status').textContent = '处理出错: ' + error.message;
+            }
+        }
+
+        // 重置页面
+        function resetPage() {
+            const inputCanvas = document.getElementById('inputCanvas');
+            const outputCanvas = document.getElementById('outputCanvas');
+            const ctx1 = inputCanvas.getContext('2d');
+            const ctx2 = outputCanvas.getContext('2d');
+            
+            ctx1.clearRect(0, 0, inputCanvas.width, inputCanvas.height);
+            ctx2.clearRect(0, 0, outputCanvas.width, outputCanvas.height);
+            
+            document.getElementById('contourCount').textContent = '0';
+            document.getElementById('status').textContent = '已重置，请上传新图片';
+            document.getElementById('fileInput').value = '';
+            
+            if (srcMat) {
+                srcMat.delete();
+                srcMat = null;
+            }
+        }
+
+        // 拖拽功能
+        const uploadArea = document.querySelector('.upload-area');
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.style.background = '#ecf0f1';
+        });
+        
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.style.background = '';
+        });
+        
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.style.background = '';
+            const file = e.dataTransfer.files[0];
+            if (file && file.type.startsWith('image/')) {
+                document.getElementById('fileInput').files = e.dataTransfer.files;
+                const event = new Event('change');
+                document.getElementById('fileInput').dispatchEvent(event);
+            }
+        });
+    </script>
+</body>
+</html>
